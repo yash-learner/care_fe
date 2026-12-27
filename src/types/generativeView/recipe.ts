@@ -31,6 +31,9 @@ export const RECIPE_LIMITS = {
   cardFields: 5,
   cards: 24,
   cardsPerRow: 4,
+  /** A card designed by the composer: its lines, and the pieces on a line. */
+  cardLines: 6,
+  cardPieces: 4,
   readings: 6,
   /** Blocks that show something, across the whole recipe. */
   leafBlocks: 24,
@@ -101,6 +104,29 @@ export interface ListBlock extends Titled {
   badge?: string;
   limit?: number;
 }
+/** How a piece of text on a card looks. */
+export const CARD_TEXT_STYLES = [
+  "heading",
+  "strong",
+  "normal",
+  "muted",
+  "small",
+] as const;
+export type CardTextStyle = (typeof CARD_TEXT_STYLES)[number];
+
+/** One small part of a card: a field's value, fixed words, or a divider. */
+export type CardPiece =
+  | { piece: "value"; field: string; style?: CardTextStyle; label?: boolean }
+  | { piece: "text"; text: string; style?: CardTextStyle }
+  | { piece: "divider" };
+
+/** One line of a card: its pieces, left to right. */
+export interface CardLine {
+  pieces: CardPiece[];
+  /** The first piece sits at the left edge and the last at the right. */
+  spread?: boolean;
+}
+
 export interface CardsBlock extends Titled {
   kind: "cards";
   source: string;
@@ -109,6 +135,8 @@ export interface CardsBlock extends Titled {
   /** Fields listed on each card, each with its label. */
   fields?: string[];
   badge?: string;
+  /** The inside of a card, line by line. It replaces the standard card. */
+  layout?: CardLine[];
   per_row?: number;
   limit?: number;
 }
@@ -193,7 +221,7 @@ export const BRICK_DESCRIPTIONS = {
     "A table of one data source. `columns` are field ids of that source, in order: six at most, the most useful first.",
   list: "A compact list of one data source: `primary` and `secondary` text, and a `badge` field as a coloured label.",
   cards:
-    "A grid of cards, one per record of a data source. `primary` is the heading of a card, `fields` (the two to four most useful) are listed under it with their labels, and a `badge` field shows as a coloured label.",
+    'A grid of cards, one per record of a data source. Standard card: `primary` is its heading, `fields` (the two to four most useful) are listed under it with their labels, and a `badge` field shows as a coloured label. Designed card: when the clinician describes how a card should look, give `layout` instead of `fields` and `badge`. It lists the lines of a card from top to bottom. A line holds pieces from left to right: a field\'s `value` in a text style (a coloured label or a person draws as one), fixed `text` such as "Ordered by", or a `divider`. `spread` pushes the last piece to the right edge.',
   chart:
     "A bar chart that counts the rows of one data source by a groupable field (`group_by`), such as investigations by status.",
   tiles:
@@ -307,13 +335,46 @@ function leafSchemas(catalog: ViewCatalog): z.ZodType[] {
         ...(badges.length
           ? { badge: z.enum(badges.map(({ id }) => id)).optional() }
           : {}),
+        layout: z
+          .array(
+            z.strictObject({
+              pieces: z
+                .array(
+                  z.union([
+                    z.strictObject({
+                      piece: z.literal("value"),
+                      field,
+                      style: z.enum(CARD_TEXT_STYLES).optional(),
+                      label: z
+                        .boolean()
+                        .optional()
+                        .describe("Show the name of the field before it."),
+                    }),
+                    z.strictObject({
+                      piece: z.literal("text"),
+                      text: text(RECIPE_LIMITS.label),
+                      style: z.enum(CARD_TEXT_STYLES).optional(),
+                    }),
+                    z.strictObject({ piece: z.literal("divider") }),
+                  ]),
+                )
+                .min(1)
+                .max(RECIPE_LIMITS.cardPieces),
+              spread: z.boolean().optional(),
+            }),
+          )
+          .min(1)
+          .max(RECIPE_LIMITS.cardLines)
+          .optional(),
         per_row: z
           .number()
           .int()
           .min(1)
           .max(RECIPE_LIMITS.cardsPerRow)
           .optional()
-          .describe("How many cards sit side by side on a wide screen."),
+          .describe(
+            'How many cards sit side by side on a wide screen. "Two per row" is 2 here, in one block: not two columns of the view.',
+          ),
         limit: z.number().int().min(1).max(RECIPE_LIMITS.cards).optional(),
         title: blockTitle,
       }),

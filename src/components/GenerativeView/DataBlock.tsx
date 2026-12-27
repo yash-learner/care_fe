@@ -32,6 +32,7 @@ import {
   ItemGroup,
   ItemTitle,
 } from "@/components/ui/item";
+import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
@@ -53,7 +54,10 @@ import {
   type DataSourceId,
 } from "@/types/generativeView/dataSources";
 import type {
+  CardLine,
+  CardPiece,
   CardsBlock,
+  CardTextStyle,
   ChartBlock,
   ListBlock,
   TableBlock,
@@ -300,7 +304,7 @@ function withCardDefaults(
   block: CardsBlock,
   fields: readonly DataFieldSpec[],
 ): CardsBlock {
-  if (block.fields || block.badge) return block;
+  if (block.fields || block.badge || block.layout) return block;
   const badge = fields.find((field) => field.kind === "badge")?.id;
   const listed = fields
     .filter((field) => field.kind !== "badge" && field.id !== block.primary)
@@ -335,37 +339,144 @@ function RecordCards({
     >
       {rows.map((row) => (
         <li key={row.id} className="min-w-0">
-          <Card size="sm" className="h-full">
-            <CardHeader>
-              <CardTitle className="wrap-break-word">
-                {row.cells[block.primary]?.text ?? "–"}
-              </CardTitle>
-              {block.badge && row.cells[block.badge] && (
-                <CardAction>
-                  <CellValue cell={row.cells[block.badge]} />
-                </CardAction>
-              )}
-            </CardHeader>
-            {block.fields && (
-              <CardContent>
-                <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 text-sm">
-                  {block.fields.map((field) => (
-                    <Fragment key={field}>
-                      <dt className="text-muted-foreground">
-                        {fieldLabel(field)}
-                      </dt>
-                      <dd className="min-w-0">
-                        <CellValue cell={row.cells[field]} />
-                      </dd>
-                    </Fragment>
-                  ))}
-                </dl>
+          {block.layout ? (
+            <Card
+              size="sm"
+              role="group"
+              aria-label={row.cells[block.primary]?.text}
+              className="h-full"
+            >
+              <CardContent className="flex flex-col gap-2 pt-4 text-sm">
+                {block.layout.map((line, index) => (
+                  <DesignedLine
+                    key={index}
+                    line={line}
+                    row={row}
+                    fieldLabel={fieldLabel}
+                  />
+                ))}
               </CardContent>
-            )}
-          </Card>
+            </Card>
+          ) : (
+            <Card size="sm" className="h-full">
+              <CardHeader>
+                <CardTitle className="wrap-break-word">
+                  {row.cells[block.primary]?.text ?? "–"}
+                </CardTitle>
+                {block.badge && row.cells[block.badge] && (
+                  <CardAction>
+                    <CellValue cell={row.cells[block.badge]} />
+                  </CardAction>
+                )}
+              </CardHeader>
+              {block.fields && (
+                <CardContent>
+                  <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 text-sm">
+                    {block.fields.map((field) => (
+                      <Fragment key={field}>
+                        <dt className="text-muted-foreground">
+                          {fieldLabel(field)}
+                        </dt>
+                        <dd className="min-w-0">
+                          <CellValue cell={row.cells[field]} />
+                        </dd>
+                      </Fragment>
+                    ))}
+                  </dl>
+                </CardContent>
+              )}
+            </Card>
+          )}
         </li>
       ))}
     </ul>
+  );
+}
+
+const CARD_TEXT_CLASSES: Record<CardTextStyle, string> = {
+  heading: "text-base font-semibold",
+  strong: "font-medium",
+  normal: "",
+  muted: "text-muted-foreground",
+  small: "text-xs text-muted-foreground",
+};
+
+/** One line of a card the composer designed: its pieces, left to right. */
+function DesignedLine({
+  line,
+  row,
+  fieldLabel,
+}: {
+  line: CardLine;
+  row: DataRow;
+  fieldLabel: (id: string) => string;
+}) {
+  // A divider alone on its line is a rule across the card.
+  if (line.pieces.every((piece) => piece.piece === "divider")) {
+    return <Separator />;
+  }
+  // A spread line keeps its last piece at the right edge: a long name wraps
+  // inside its own space instead of pushing the status below it.
+  const last = line.pieces.length - 1;
+  return (
+    <div
+      className={cn(
+        "flex min-w-0 gap-x-2 gap-y-1",
+        line.spread ? "items-start justify-between" : "flex-wrap items-center",
+      )}
+    >
+      {line.pieces.map((piece, index) => (
+        <DesignedPiece
+          key={index}
+          piece={piece}
+          row={row}
+          fieldLabel={fieldLabel}
+          className={
+            line.spread && last > 0 && index === last ? "shrink-0" : "min-w-0"
+          }
+        />
+      ))}
+    </div>
+  );
+}
+
+function DesignedPiece({
+  piece,
+  row,
+  fieldLabel,
+  className,
+}: {
+  piece: CardPiece;
+  row: DataRow;
+  fieldLabel: (id: string) => string;
+  className: string;
+}) {
+  if (piece.piece === "divider") {
+    return (
+      <span aria-hidden="true" className="text-muted-foreground">
+        ·
+      </span>
+    );
+  }
+  const style = CARD_TEXT_CLASSES[piece.style ?? "normal"];
+  if (piece.piece === "text") {
+    return (
+      <span className={cn("wrap-break-word", style, className)}>
+        {piece.text}
+      </span>
+    );
+  }
+  return (
+    <span className={cn("flex items-center gap-1.5", style, className)}>
+      {piece.label && (
+        <span className="text-muted-foreground font-normal">
+          {fieldLabel(piece.field)}
+        </span>
+      )}
+      <span className="min-w-0 wrap-break-word">
+        <CellValue cell={row.cells[piece.field]} />
+      </span>
+    </span>
   );
 }
 

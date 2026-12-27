@@ -372,10 +372,10 @@ test("the columns of a row always fill it", () => {
     assert.ok(fitted.every((span) => span >= 1 && Number.isInteger(span)));
   }
 
-  const block = { kind: "widget", type: "allergies" };
-  const column = (span: number, blocks: unknown[] = [block]) => ({
+  // Each column shows something different: the same block twice is dropped.
+  const column = (span: number, type: string) => ({
     span,
-    blocks,
+    blocks: [type === "html" ? { kind: "html" } : { kind: "widget", type }],
   });
   const spansOf = (columns: unknown[]) =>
     kept({
@@ -384,11 +384,14 @@ test("the columns of a row always fill it", () => {
       rows: [{ columns }],
     }).recipe.rows[0].columns.map((item) => item.span);
   // What a real model sent for "how many ...": one third of the row.
-  assert.deepEqual(spansOf([column(4)]), [12]);
-  assert.deepEqual(spansOf([column(8), column(8)]), [6, 6]);
+  assert.deepEqual(spansOf([column(4, "allergies")]), [12]);
+  assert.deepEqual(
+    spansOf([column(8, "allergies"), column(8, "symptoms")]),
+    [6, 6],
+  );
   // A column whose blocks were all dropped leaves no hole behind.
   assert.deepEqual(
-    spansOf([column(4), column(4, [{ kind: "html" }]), column(4)]),
+    spansOf([column(4, "allergies"), column(4, "html"), column(4, "symptoms")]),
     [6, 6],
   );
 });

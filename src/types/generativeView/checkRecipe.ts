@@ -84,6 +84,30 @@ export function fitSpans(spans: number[]): number[] {
 }
 
 /**
+ * A composer sometimes puts a blank piece of text in a line of a card, as a
+ * spacer. It shows nothing, so it is taken out instead of failing the block.
+ */
+function withoutBlankPieces(value: unknown): unknown {
+  if (!isRecord(value) || value.kind !== "cards") return value;
+  if (!Array.isArray(value.layout)) return value;
+  const lines = value.layout.flatMap((line: unknown) => {
+    if (!isRecord(line) || !Array.isArray(line.pieces)) return [line];
+    const pieces = line.pieces.filter(
+      (piece: unknown) =>
+        !(
+          isRecord(piece) &&
+          piece.piece === "text" &&
+          typeof piece.text === "string" &&
+          !piece.text.trim()
+        ),
+    );
+    return pieces.length ? [{ ...line, pieces }] : [];
+  });
+  const { layout: _blank, ...rest } = value;
+  return lines.length ? { ...rest, layout: lines } : rest;
+}
+
+/**
  * Check a recipe from a composer against the catalog. Nothing in a recipe is
  * trusted: a block must match a schema built from the catalog, key for key,
  * or it is dropped. The result holds only checked values.
@@ -95,15 +119,24 @@ export function checkRecipe(input: unknown, catalog: ViewCatalog): RecipeCheck {
   const { leaf: leafSchema } = buildRecipeSchemas(catalog);
   let dropped = 0;
   let leaves = 0;
+  // A composer sometimes places the very same block twice, side by side.
+  // The second one only repeats the first, so it is left out.
+  const seen = new Set<string>();
+  const REPEATABLE = new Set(["title", "caption", "divider"]);
 
   const checkLeaf = (value: unknown): LeafBlock | undefined => {
-    const parsed = leafSchema.safeParse(value);
+    const parsed = leafSchema.safeParse(withoutBlankPieces(value));
     if (!parsed.success) {
       dropped += 1;
       return undefined;
     }
-    leaves += 1;
     const block = parsed.data as LeafBlock;
+    if (!REPEATABLE.has(block.kind)) {
+      const key = JSON.stringify(block);
+      if (seen.has(key)) return undefined;
+      seen.add(key);
+    }
+    leaves += 1;
     // A chart or a column named twice would only be drawn twice.
     if (block.kind === "readings_chart")
       return { ...block, readings: unique(block.readings) };
