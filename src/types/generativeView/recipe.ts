@@ -27,6 +27,10 @@ export const RECIPE_LIMITS = {
   tableColumns: 6,
   tableRows: 50,
   listRows: 20,
+  /** The fields listed on one card, under its heading. */
+  cardFields: 5,
+  cards: 24,
+  cardsPerRow: 4,
   readings: 6,
   /** Blocks that show something, across the whole recipe. */
   leafBlocks: 24,
@@ -97,6 +101,17 @@ export interface ListBlock extends Titled {
   badge?: string;
   limit?: number;
 }
+export interface CardsBlock extends Titled {
+  kind: "cards";
+  source: string;
+  /** The field shown as the heading of each card. */
+  primary: string;
+  /** Fields listed on each card, each with its label. */
+  fields?: string[];
+  badge?: string;
+  per_row?: number;
+  limit?: number;
+}
 export interface ChartBlock extends Titled {
   kind: "chart";
   source: string;
@@ -128,6 +143,7 @@ export type LeafBlock =
   | ReadingsChartBlock
   | TableBlock
   | ListBlock
+  | CardsBlock
   | ChartBlock
   | TilesBlock
   | PeopleBlock
@@ -176,6 +192,8 @@ export const BRICK_DESCRIPTIONS = {
   table:
     "A table of one data source. `columns` are field ids of that source, in order: six at most, the most useful first.",
   list: "A compact list of one data source: `primary` and `secondary` text, and a `badge` field as a coloured label.",
+  cards:
+    "A grid of cards, one per record of a data source. `primary` is the heading of a card, `fields` (the two to four most useful) are listed under it with their labels, and a `badge` field shows as a coloured label.",
   chart:
     "A bar chart that counts the rows of one data source by a groupable field (`group_by`), such as investigations by status.",
   tiles:
@@ -279,6 +297,24 @@ function leafSchemas(catalog: ViewCatalog): z.ZodType[] {
           ? { badge: z.enum(badges.map(({ id }) => id)).optional() }
           : {}),
         limit: z.number().int().min(1).max(RECIPE_LIMITS.listRows).optional(),
+        title: blockTitle,
+      }),
+      z.strictObject({
+        kind: z.literal("cards"),
+        source: z.literal(source.id),
+        primary: field,
+        fields: z.array(field).min(1).max(RECIPE_LIMITS.cardFields).optional(),
+        ...(badges.length
+          ? { badge: z.enum(badges.map(({ id }) => id)).optional() }
+          : {}),
+        per_row: z
+          .number()
+          .int()
+          .min(1)
+          .max(RECIPE_LIMITS.cardsPerRow)
+          .optional()
+          .describe("How many cards sit side by side on a wide screen."),
+        limit: z.number().int().min(1).max(RECIPE_LIMITS.cards).optional(),
         title: blockTitle,
       }),
     );
@@ -415,7 +451,7 @@ export function menuFromCatalog(catalog: ViewCatalog): ViewMenu {
   ]);
   if (catalog.readings.length) kinds.add("readings_chart");
   if (catalog.sources.length) {
-    for (const kind of ["table", "list", "tiles"]) kinds.add(kind);
+    for (const kind of ["table", "list", "cards", "tiles"]) kinds.add(kind);
     if (catalog.sources.some(({ fields }) => fields.some((f) => f.groupable)))
       kinds.add("chart");
   }

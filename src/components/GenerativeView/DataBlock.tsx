@@ -1,12 +1,18 @@
 import { DatabaseIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Bar, BarChart, LabelList, XAxis, YAxis } from "recharts";
 
 import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import {
   ChartContainer,
   ChartTooltip,
@@ -35,15 +41,19 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Muted } from "@/components/ui/typography";
+import { GroupTitle, Muted } from "@/components/ui/typography";
+
+import { cn } from "@/lib/utils";
 
 import { Avatar } from "@/components/Common/Avatar";
 
 import {
   getDataSource,
+  type DataFieldSpec,
   type DataSourceId,
 } from "@/types/generativeView/dataSources";
 import type {
+  CardsBlock,
   ChartBlock,
   ListBlock,
   TableBlock,
@@ -56,10 +66,26 @@ import {
   type DataRow,
 } from "./useDataSourceRows";
 
-type SourceBlock = TableBlock | ListBlock | ChartBlock;
+type SourceBlock = TableBlock | ListBlock | CardsBlock | ChartBlock;
 
 const DEFAULT_TABLE_ROWS = 10;
 const DEFAULT_LIST_ROWS = 6;
+const DEFAULT_CARDS = 12;
+const DEFAULT_CARDS_PER_ROW = 3;
+const DEFAULT_CARD_FIELDS = 3;
+// How many cards sit side by side, by the width of the block itself. Written
+// out in full: Tailwind only finds class names it can read as they are.
+const CARD_GRIDS: Record<number, string> = {
+  1: "grid-cols-1",
+  2: "grid-cols-1 @md:grid-cols-2",
+  3: "grid-cols-1 @md:grid-cols-2 @2xl:grid-cols-3",
+  4: "grid-cols-1 @md:grid-cols-2 @2xl:grid-cols-3 @4xl:grid-cols-4",
+};
+const DEFAULT_ROWS = {
+  table: DEFAULT_TABLE_ROWS,
+  list: DEFAULT_LIST_ROWS,
+  cards: DEFAULT_CARDS,
+} as const;
 /** Bars beyond this count are folded into one "Other" bar. */
 const MAX_BARS = 8;
 
@@ -177,12 +203,16 @@ function SourcePanel({ block }: { block: SourceBlock }) {
       });
     }
   } else {
-    const limit =
-      block.limit ??
-      (block.kind === "table" ? DEFAULT_TABLE_ROWS : DEFAULT_LIST_ROWS);
-    const shown = rows.slice(0, limit);
+    const shown = rows.slice(0, block.limit ?? DEFAULT_ROWS[block.kind]);
     content =
-      block.kind === "table" ? (
+      block.kind === "cards" ? (
+        <RecordCards
+          block={withCardDefaults(block, spec.fields)}
+          rows={shown}
+          heading={heading}
+          fieldLabel={fieldLabel}
+        />
+      ) : block.kind === "table" ? (
         <Table aria-label={heading}>
           <TableHeader>
             <TableRow>
@@ -232,6 +262,20 @@ function SourcePanel({ block }: { block: SourceBlock }) {
     }
   }
 
+  // Cards are not put inside another card: a plain heading goes above them.
+  if (block.kind === "cards" && rows.length && !isLoading && !isError) {
+    return (
+      <section
+        aria-label={heading}
+        className="@container flex min-w-0 flex-col gap-3"
+      >
+        <GroupTitle>{heading}</GroupTitle>
+        {content}
+        {footer && <Muted className="text-xs">{footer}</Muted>}
+      </section>
+    );
+  }
+
   return (
     <Card size="sm" className="min-w-0">
       <section aria-label={heading}>
@@ -244,6 +288,84 @@ function SourcePanel({ block }: { block: SourceBlock }) {
         </CardContent>
       </section>
     </Card>
+  );
+}
+
+/**
+ * A recipe that names only the heading of a card ("service requests as
+ * cards") still gets a useful card: the source's first coloured label, and
+ * its next few fields.
+ */
+function withCardDefaults(
+  block: CardsBlock,
+  fields: readonly DataFieldSpec[],
+): CardsBlock {
+  if (block.fields || block.badge) return block;
+  const badge = fields.find((field) => field.kind === "badge")?.id;
+  const listed = fields
+    .filter((field) => field.kind !== "badge" && field.id !== block.primary)
+    .slice(0, DEFAULT_CARD_FIELDS)
+    .map((field) => field.id);
+  return {
+    ...block,
+    ...(badge ? { badge } : {}),
+    ...(listed.length ? { fields: listed } : {}),
+  };
+}
+
+/** One card per record: a heading, a coloured label, and labelled fields. */
+function RecordCards({
+  block,
+  rows,
+  heading,
+  fieldLabel,
+}: {
+  block: CardsBlock;
+  rows: DataRow[];
+  heading: string;
+  fieldLabel: (id: string) => string;
+}) {
+  return (
+    <ul
+      aria-label={heading}
+      className={cn(
+        "grid gap-3",
+        CARD_GRIDS[block.per_row ?? DEFAULT_CARDS_PER_ROW],
+      )}
+    >
+      {rows.map((row) => (
+        <li key={row.id} className="min-w-0">
+          <Card size="sm" className="h-full">
+            <CardHeader>
+              <CardTitle className="wrap-break-word">
+                {row.cells[block.primary]?.text ?? "–"}
+              </CardTitle>
+              {block.badge && row.cells[block.badge] && (
+                <CardAction>
+                  <CellValue cell={row.cells[block.badge]} />
+                </CardAction>
+              )}
+            </CardHeader>
+            {block.fields && (
+              <CardContent>
+                <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 text-sm">
+                  {block.fields.map((field) => (
+                    <Fragment key={field}>
+                      <dt className="text-muted-foreground">
+                        {fieldLabel(field)}
+                      </dt>
+                      <dd className="min-w-0">
+                        <CellValue cell={row.cells[field]} />
+                      </dd>
+                    </Fragment>
+                  ))}
+                </dl>
+              </CardContent>
+            )}
+          </Card>
+        </li>
+      ))}
+    </ul>
   );
 }
 

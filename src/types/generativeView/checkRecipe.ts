@@ -109,6 +109,14 @@ export function checkRecipe(input: unknown, catalog: ViewCatalog): RecipeCheck {
       return { ...block, readings: unique(block.readings) };
     if (block.kind === "table")
       return { ...block, columns: unique(block.columns) };
+    if (block.kind === "cards" && block.fields) {
+      // The heading and the badge are on the card already.
+      const fields = unique(block.fields).filter(
+        (field) => field !== block.primary && field !== block.badge,
+      );
+      const { fields: _listed, ...rest } = block;
+      return fields.length ? { ...rest, fields } : rest;
+    }
     return block;
   };
 
