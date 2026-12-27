@@ -40,6 +40,8 @@ export interface CatalogWidget {
   type: string;
   label: string;
   description: string;
+  /** When to pick it, in English, for the composer. */
+  hint?: string;
   /** The settings the composer may give it. Absent: it takes none. */
   config?: z.ZodType<Record<string, unknown>>;
 }
@@ -172,7 +174,7 @@ export const BRICK_DESCRIPTIONS = {
   readings_chart:
     "Charts of readings over time, one per id in `readings`. The clinician can switch them to a table and change the time span.",
   table:
-    "A table of one data source. `columns` are field ids of that source, in order.",
+    "A table of one data source. `columns` are field ids of that source, in order: six at most, the most useful first.",
   list: "A compact list of one data source: `primary` and `secondary` text, and a `badge` field as a coloured label.",
   chart:
     "A bar chart that counts the rows of one data source by a groupable field (`group_by`), such as investigations by status.",
@@ -194,6 +196,7 @@ export interface ViewMenu {
     type: string;
     label: string;
     description: string;
+    hint?: string;
     config?: JSONSchema2020;
   }[];
   readings: CatalogReading[];
@@ -237,8 +240,20 @@ function leafSchemas(catalog: ViewCatalog): z.ZodType[] {
           .min(1)
           .max(RECIPE_LIMITS.readings),
         title: blockTitle,
-        height: z.number().int().min(120).max(600).optional(),
-        columns: z.number().int().min(1).max(2).optional(),
+        height: z
+          .number()
+          .int()
+          .min(120)
+          .max(600)
+          .optional()
+          .describe("Height of each chart in pixels. A taller chart: more."),
+        columns: z
+          .number()
+          .int()
+          .min(1)
+          .max(2)
+          .optional()
+          .describe("How many charts sit side by side."),
       }),
     );
   }
@@ -352,7 +367,14 @@ export function buildRecipeSchemas(catalog: ViewCatalog) {
           columns: z
             .array(
               z.strictObject({
-                span: z.number().int().min(1).max(RECIPE_LIMITS.spanTotal),
+                span: z
+                  .number()
+                  .int()
+                  .min(1)
+                  .max(RECIPE_LIMITS.spanTotal)
+                  .describe(
+                    "Width in twelfths of the row. The spans of a row add up to 12.",
+                  ),
                 blocks: z
                   .array(block)
                   .min(1)
@@ -399,12 +421,15 @@ export function menuFromCatalog(catalog: ViewCatalog): ViewMenu {
   }
   for (const kind of ["section", "tabs", "accordion"]) kinds.add(kind);
   return {
-    widgets: catalog.widgets.map(({ type, label, description, config }) => ({
-      type,
-      label,
-      description,
-      ...(config ? { config: toJsonSchema(config) } : {}),
-    })),
+    widgets: catalog.widgets.map(
+      ({ type, label, description, hint, config }) => ({
+        type,
+        label,
+        description,
+        ...(hint ? { hint } : {}),
+        ...(config ? { config: toJsonSchema(config) } : {}),
+      }),
+    ),
     readings: catalog.readings,
     sources: catalog.sources,
     bricks: Object.entries(BRICK_DESCRIPTIONS)

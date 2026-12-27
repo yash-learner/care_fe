@@ -69,6 +69,27 @@ export const COMPOSER_WIDGETS: Partial<
   encounter_tags: null,
 };
 
+/**
+ * When to pick a widget, in English, for the composer. The catalog describes
+ * widgets for people who edit workspaces. These add the words a clinician
+ * uses, and the block to pick instead when another one is close.
+ */
+const COMPOSER_HINTS: Partial<Record<CoreWidgetConfigType, string>> = {
+  vitals:
+    "The latest vital signs. For a trend over time, use a readings_chart block.",
+  questionnaire_responses:
+    'Pick this for "notes", "latest notes", "assessments" or "forms".',
+  service_requests:
+    'Investigations and other orders: lab tests and scans. For pending ones, set `status` to "active".',
+  outstanding_orders:
+    'Pick this for "orders" or "recent orders". For pending orders only, set `include_completed` to false.',
+  reports:
+    "Printable documents, such as a discharge summary. Not lab results and not notes.",
+  encounter_summary:
+    'Pick this for a "summary" or an "overview" of the encounter.',
+  recent_encounters: "The patient's other visits, not this one.",
+};
+
 /** The charts a deployment configures, by id. The first chart with an id wins. */
 export function readingGroups(
   plots: ObservationPlotConfig | undefined,
@@ -92,11 +113,13 @@ export function buildViewCatalog(
     widgets: CORE_WIDGET_CATALOG.flatMap((item) => {
       if (!Object.hasOwn(COMPOSER_WIDGETS, item.type)) return [];
       const config = COMPOSER_WIDGETS[item.type];
+      const hint = COMPOSER_HINTS[item.type];
       return [
         {
           type: item.type,
           label: t(item.labelKey),
           description: t(item.descriptionKey),
+          ...(hint ? { hint } : {}),
           ...(config ? { config } : {}),
         },
       ];

@@ -48,12 +48,7 @@ const frameSchema = z.strictObject({
             }),
           )
           .min(1)
-          .max(RECIPE_LIMITS.columns)
-          .refine(
-            (columns) =>
-              columns.reduce((sum, column) => sum + column.span, 0) <=
-              RECIPE_LIMITS.spanTotal,
-          ),
+          .max(RECIPE_LIMITS.columns),
       }),
     )
     .min(1)
@@ -61,6 +56,32 @@ const frameSchema = z.strictObject({
 });
 
 const unique = <T>(values: T[]) => [...new Set(values)];
+
+/**
+ * Widths that fill the row, in the proportions the composer gave. A composer
+ * cannot be held to "the spans add up to 12" by a JSON Schema, and a column
+ * may be dropped by the check. A row is never left part empty or too wide.
+ */
+export function fitSpans(spans: number[]): number[] {
+  const width = RECIPE_LIMITS.spanTotal;
+  const total = spans.reduce((sum, span) => sum + span, 0);
+  if (total === width) return spans;
+  const exact = spans.map((span) => (span * width) / total);
+  const fitted = exact.map((value) => Math.max(1, Math.floor(value)));
+  let spare = width - fitted.reduce((sum, span) => sum + span, 0);
+  // Hand the spare units to the columns that lost most to rounding.
+  const byLoss = exact
+    .map((value, index) => ({ index, loss: value - Math.floor(value) }))
+    .sort((a, b) => b.loss - a.loss);
+  for (let turn = 0; spare > 0; turn += 1, spare -= 1) {
+    fitted[byLoss[turn % byLoss.length].index] += 1;
+  }
+  // Rounding a narrow column up to 1 can overshoot: take from the widest.
+  for (; spare < 0; spare += 1) {
+    fitted[fitted.indexOf(Math.max(...fitted))] -= 1;
+  }
+  return fitted;
+}
 
 /**
  * Check a recipe from a composer against the catalog. Nothing in a recipe is
@@ -182,7 +203,13 @@ export function checkRecipe(input: unknown, catalog: ViewCatalog): RecipeCheck {
         .slice(0, RECIPE_LIMITS.blocksPerColumn);
       return blocks.length ? [{ span: column.span, blocks }] : [];
     });
-    return columns.length ? [{ columns }] : [];
+    if (!columns.length) return [];
+    const spans = fitSpans(columns.map((column) => column.span));
+    return [
+      {
+        columns: columns.map((column, at) => ({ ...column, span: spans[at] })),
+      },
+    ];
   });
 
   if (leaves > RECIPE_LIMITS.leafBlocks)

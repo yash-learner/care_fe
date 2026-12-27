@@ -7,7 +7,7 @@ import { normalizePlotConfig } from "@/types/emr/observation/plotConfig";
 import { ENCOUNTER_WIDGET_TYPES } from "@/types/workspace/widgetConfigSchemas";
 
 import { buildViewCatalog, COMPOSER_WIDGETS, readingGroups } from "./catalog";
-import { checkRecipe } from "./checkRecipe";
+import { checkRecipe, fitSpans } from "./checkRecipe";
 import { DATA_SOURCES } from "./dataSources";
 import {
   BRICK_DESCRIPTIONS,
@@ -323,7 +323,6 @@ test("a broken frame rejects the whole recipe", () => {
     { ...(recipe([block]) as object), title: "" },
     { ...(recipe([block]) as object), extra: true },
     { ...(recipe([block]) as object), __proto__: { polluted: true }, rows: [] },
-    { version: 1, title: "t", rows: [{ columns: [column(8), column(8)] }] },
     { version: 1, title: "t", rows: [{ columns: [column(0)] }] },
     { version: 1, title: "t", rows: [{ columns: [column(2.5)] }] },
     {
@@ -347,6 +346,61 @@ test("a broken frame rejects the whole recipe", () => {
       JSON.stringify(input),
     );
   }
+});
+
+test("the columns of a row always fill it", () => {
+  assert.deepEqual(fitSpans([6, 6]), [6, 6]);
+  assert.deepEqual(fitSpans([4]), [12], "a lone narrow column is stretched");
+  assert.deepEqual(fitSpans([4, 4]), [6, 6]);
+  assert.deepEqual(fitSpans([8, 8]), [6, 6], "a row too wide is narrowed");
+  assert.deepEqual(fitSpans([6, 6, 6]), [4, 4, 4]);
+  assert.deepEqual(fitSpans([8, 2]), [10, 2], "proportions are kept");
+  assert.deepEqual(fitSpans([12, 12, 12, 1]), [4, 4, 3, 1]);
+  for (const spans of [
+    [1, 1, 1],
+    [5, 2],
+    [12, 1],
+    [3, 3, 3, 2],
+    [7, 7, 7, 7],
+  ]) {
+    const fitted = fitSpans(spans);
+    assert.equal(
+      fitted.reduce((sum, span) => sum + span, 0),
+      RECIPE_LIMITS.spanTotal,
+      JSON.stringify(spans),
+    );
+    assert.ok(fitted.every((span) => span >= 1 && Number.isInteger(span)));
+  }
+
+  const block = { kind: "widget", type: "allergies" };
+  const column = (span: number, blocks: unknown[] = [block]) => ({
+    span,
+    blocks,
+  });
+  const spansOf = (columns: unknown[]) =>
+    kept({
+      version: 1,
+      title: "t",
+      rows: [{ columns }],
+    }).recipe.rows[0].columns.map((item) => item.span);
+  // What a real model sent for "how many ...": one third of the row.
+  assert.deepEqual(spansOf([column(4)]), [12]);
+  assert.deepEqual(spansOf([column(8), column(8)]), [6, 6]);
+  // A column whose blocks were all dropped leaves no hole behind.
+  assert.deepEqual(
+    spansOf([column(4), column(4, [{ kind: "html" }]), column(4)]),
+    [6, 6],
+  );
+});
+
+test("the menu tells the composer when to pick the widgets that are easy to mix up", () => {
+  const menu = menuFromCatalog(catalog);
+  const hint = (type: string) =>
+    menu.widgets.find((widget) => widget.type === type)?.hint ?? "";
+  assert.match(hint("questionnaire_responses"), /notes/);
+  assert.match(hint("reports"), /Not lab results/);
+  assert.match(hint("vitals"), /readings_chart/);
+  assert.equal(hint("allergies"), "", "a clear widget needs no hint");
 });
 
 test("a recipe with too many blocks is rejected whole", () => {
