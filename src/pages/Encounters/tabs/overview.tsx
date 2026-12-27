@@ -1,9 +1,12 @@
+import careConfig from "@careConfig";
 import { ShieldAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { PLUGIN_Component } from "@/PluginEngine";
 
 import { EmptyState } from "@/components/ui/empty-state";
+
+import { AskViewCard } from "@/components/GenerativeView/AskViewCard";
 
 import { SummaryPanel } from "@/pages/Encounters/tabs/overview/summary-panel";
 import { useEncounter } from "@/pages/Encounters/utils/EncounterProvider";
@@ -29,6 +32,7 @@ export const EncounterOverviewTab = () => {
         </h1>
         {canReadClinicalData ? (
           <div className="flex flex-col gap-3">
+            {careConfig.enableGenerativeView && encounter && <AskViewCard />}
             <EncounterWidget type="quick_actions" />
             <EncounterWidget type="favorite_forms" />
             <EncounterWidget type="detected_issues" />

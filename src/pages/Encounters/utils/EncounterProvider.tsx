@@ -359,6 +359,31 @@ export function EncounterProvider({
   );
 }
 
+/**
+ * Re-provides the encounter with every write grant withheld, so the widgets
+ * inside draw without their edit controls. Read access is left as it is.
+ */
+export function ReadOnlyEncounterScope({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const context = useEncounter();
+  return (
+    <encounterContext.Provider
+      value={{
+        ...context,
+        canWritePrimaryEncounter: false,
+        canWriteSelectedEncounter: false,
+        canRestartSelectedEncounter: false,
+        canWriteClinicalData: false,
+      }}
+    >
+      {children}
+    </encounterContext.Provider>
+  );
+}
+
 export function useEncounter() {
   const context = useContext(encounterContext);
   if (!context) {

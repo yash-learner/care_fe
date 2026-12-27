@@ -362,6 +362,16 @@ const careConfig = {
   ),
 
   /**
+   * Show "Ask for a view" on the encounter overview if set to "true": a
+   * clinician describes a view, and a composer on the backend arranges CARE's
+   * own blocks for it. Needs GENERATIVE_VIEW_ENABLED on the backend.
+   */
+  enableGenerativeView: booleanFromString(
+    env.REACT_ENABLE_GENERATIVE_VIEW,
+    false,
+  ),
+
+  /**
    * Enable questionnaire draft-saving if set to "true".
    * When disabled, users cannot save questionnaire responses as drafts.
    */
